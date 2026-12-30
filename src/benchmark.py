@@ -124,7 +124,7 @@ def _save(name: str, payload: dict[str, Any]) -> None:
     """Merge this run's models into any saved results, then replace the file atomically."""
     RESULTS.mkdir(exist_ok=True)
     path = RESULTS / f"{name}.json"
-    merged: dict[str, Any] = {"seeds": payload["seeds"], "runs": {}, "summary": {}}
+    merged: dict[str, Any] = {"runs": {}, "summary": {}}
     if path.exists():
         old = json.loads(path.read_text())
         merged["runs"].update(old.get("runs", {}))
@@ -132,7 +132,7 @@ def _save(name: str, payload: dict[str, Any]) -> None:
     merged["runs"].update(payload["runs"])
     merged["summary"].update(payload["summary"])
     tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(merged, indent=2))
+    tmp.write_text(json.dumps(merged, indent=2) + "\n")
     tmp.replace(path)
 
 
@@ -150,7 +150,7 @@ def main() -> None:
         parser.error("--seeds must be at least 1")
     args.models = list(dict.fromkeys(args.models))  # drop duplicates, keep order
 
-    out: dict[str, Any] = {"seeds": list(range(args.seeds)), "runs": {}, "summary": {}}
+    out: dict[str, Any] = {"runs": {}, "summary": {}}
     runs: dict[str, list[dict[str, float]]] = {m: [] for m in args.models}
     out["runs"] = runs
     for model_name in args.models:
