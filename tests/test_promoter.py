@@ -145,3 +145,87 @@ def test_split_indices_are_disjoint_complete_and_seeded() -> None:
     assert set(tr.tolist()).isdisjoint(va.tolist())
     assert sorted([*tr.tolist(), *va.tolist()]) == list(range(100))
     assert split_indices(100, seed=3)[0].tolist() == tr.tolist()
+
+
+def _fake_human_dataset(root, n_per_class=1):
+    from src import data_human
+
+    for split in ("train", "test"):
+        for cls in ("negative", "positive"):
+            d = root / data_human.DATASET / split / cls
+            d.mkdir(parents=True, exist_ok=True)
+            for i in range(n_per_class):
+                (d / f"{i}.txt").write_text("A" * data_human.SEQ_LEN)
+
+
+def _patch_human_cache(monkeypatch, cache_root, downloader):
+    import genomic_benchmarks.loc2seq as l2s
+    import genomic_benchmarks.loc2seq.loc2seq as l2s_mod
+
+    from src import data_human
+
+    monkeypatch.setattr(l2s, "download_dataset", downloader)
+    monkeypatch.setattr(l2s_mod, "CACHE_PATH", str(cache_root))
+    monkeypatch.setattr(data_human, "EXPECTED_FILES", {"train": 2, "test": 2})
+    data_human._dataset_path.cache_clear()
+    data_human.load_human_promoters.cache_clear()
+
+
+def test_human_loader_cold_cache_downloads_exactly_once(tmp_path, monkeypatch):
+    """With no local copy, the first load downloads and later loads reuse it."""
+    from src import data_human
+
+    calls = {"n": 0}
+
+    def fake_download(*a, **k):
+        calls["n"] += 1
+        _fake_human_dataset(tmp_path)
+        return tmp_path / data_human.DATASET
+
+    _patch_human_cache(monkeypatch, tmp_path, fake_download)
+    (x1, _), _ = data_human.load_human_promoters()
+    data_human._dataset_path.cache_clear()  # force a fresh on-disk lookup
+    data_human.load_human_promoters.cache_clear()
+    (x2, _), _ = data_human.load_human_promoters()
+    assert calls["n"] == 1 and x1.shape == x2.shape
+    assert x1.shape[1] == data_human.SEQ_LEN
+    data_human._dataset_path.cache_clear()
+    data_human.load_human_promoters.cache_clear()
+
+
+def test_human_loader_warm_cache_never_downloads(tmp_path, monkeypatch):
+    from src import data_human
+
+    _fake_human_dataset(tmp_path)
+    calls = {"n": 0}
+
+    def fake_download(*a, **k):
+        calls["n"] += 1
+        return tmp_path / data_human.DATASET
+
+    _patch_human_cache(monkeypatch, tmp_path, fake_download)
+    (x1, _), _ = data_human.load_human_promoters()
+    (x2, _), _ = data_human.load_human_promoters()
+    assert calls["n"] == 0 and x1 is x2
+    data_human._dataset_path.cache_clear()
+    data_human.load_human_promoters.cache_clear()
+
+
+def test_human_loader_redownloads_incomplete_cache(tmp_path, monkeypatch):
+    """A truncated cache (interrupted download) must be replaced, not trained on."""
+    from src import data_human
+
+    _fake_human_dataset(tmp_path)
+    (tmp_path / data_human.DATASET / "train" / "positive" / "0.txt").unlink()
+    calls = {"n": 0}
+
+    def fake_download(*a, **k):
+        calls["n"] += 1
+        _fake_human_dataset(tmp_path)
+        return tmp_path / data_human.DATASET
+
+    _patch_human_cache(monkeypatch, tmp_path, fake_download)
+    (x, _), _ = data_human.load_human_promoters()
+    assert calls["n"] == 1 and x.shape[0] == 2
+    data_human._dataset_path.cache_clear()
+    data_human.load_human_promoters.cache_clear()

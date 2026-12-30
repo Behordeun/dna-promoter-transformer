@@ -12,6 +12,9 @@ directory.
 
 from __future__ import annotations
 
+import functools
+from pathlib import Path
+
 import torch
 
 BASES = "ACGT"
@@ -21,17 +24,41 @@ UNK_IDX = len(BASES)
 VOCAB_SIZE = len(BASES) + 1
 SEQ_LEN = 251
 DATASET = "human_nontata_promoters"
+# Official file counts per split; used to detect an interrupted download.
+EXPECTED_FILES = {"train": 27097, "test": 9034}
 
 
 def _encode(seq: str) -> list[int]:
     return [BASE_TO_IDX.get(b, UNK_IDX) for b in seq.upper()]
 
 
-def _load_split(split: str) -> tuple[torch.Tensor, torch.Tensor]:
-    from genomic_benchmarks.loc2seq import download_dataset
+def _is_complete(path: Path) -> bool:
+    """True if every split folder holds the expected number of sequence files."""
+    return all(
+        sum(1 for _ in (path / split).glob("*/*.txt")) == n
+        for split, n in EXPECTED_FILES.items()
+    )
 
-    path = download_dataset(DATASET, version=0)
-    base = path / split
+
+@functools.cache
+def _dataset_path() -> Path:
+    """Return the dataset folder, downloading it only if it is not on disk.
+
+    genomic-benchmarks deletes and re-downloads the dataset on every
+    ``download_dataset`` call, so a multi-seed run made one network request per
+    seed and split and failed on any transient server error.
+    """
+    from genomic_benchmarks.loc2seq import download_dataset
+    from genomic_benchmarks.loc2seq.loc2seq import CACHE_PATH
+
+    local = Path(CACHE_PATH) / DATASET
+    if _is_complete(local):
+        return local
+    return Path(download_dataset(DATASET, version=0))
+
+
+def _load_split(split: str) -> tuple[torch.Tensor, torch.Tensor]:
+    base = _dataset_path() / split
     seqs: list[list[int]] = []
     labels: list[int] = []
     for label, cls in enumerate(sorted(p.name for p in base.iterdir() if p.is_dir())):
@@ -47,8 +74,13 @@ def _load_split(split: str) -> tuple[torch.Tensor, torch.Tensor]:
     )
 
 
+@functools.cache
 def load_human_promoters() -> tuple[
     tuple[torch.Tensor, torch.Tensor], tuple[torch.Tensor, torch.Tensor]
 ]:
-    """Return ((x_train, y_train), (x_test, y_test)) using the official split."""
+    """Return ((x_train, y_train), (x_test, y_test)) using the official split.
+
+    Cached per process: callers index into the tensors (which copies) and must
+    not modify them in place.
+    """
     return _load_split("train"), _load_split("test")
