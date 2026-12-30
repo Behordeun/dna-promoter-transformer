@@ -44,7 +44,7 @@ Human non-TATA promoters, official test split:
 
 | Method | Accuracy | Seeds | Where it ran |
 | --- | --- | --- | --- |
-| plain CNN | 0.906 ± 0.003 | 5 (0.906 over seeds 0-2) | CPU |
+| plain CNN | 0.905 ± 0.003 | 5 (0.906 over seeds 0-2) | CPU |
 | conv + transformer | 0.883 ± 0.005 | 3 | Apple MPS |
 | k-mer logistic regression | 0.820 ± 0.007 | 5 | CPU |
 | transformer **without** the conv stem | 0.801 ± 0.059 | 3 | Apple MPS |
