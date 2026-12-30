@@ -1,0 +1,161 @@
+{
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "runs": {
+    "transformer": [
+      {
+        "seed": 0,
+        "errors": 12,
+        "total": 106,
+        "seconds": 25.4
+      },
+      {
+        "seed": 1,
+        "errors": 10,
+        "total": 106,
+        "seconds": 25.6
+      },
+      {
+        "seed": 2,
+        "errors": 11,
+        "total": 106,
+        "seconds": 22.8
+      },
+      {
+        "seed": 3,
+        "errors": 8,
+        "total": 106,
+        "seconds": 24.7
+      },
+      {
+        "seed": 4,
+        "errors": 7,
+        "total": 106,
+        "seconds": 26.5
+      }
+    ],
+    "noconv": [
+      {
+        "seed": 0,
+        "errors": 29,
+        "total": 106,
+        "seconds": 17.5
+      },
+      {
+        "seed": 1,
+        "errors": 32,
+        "total": 106,
+        "seconds": 18.2
+      },
+      {
+        "seed": 2,
+        "errors": 32,
+        "total": 106,
+        "seconds": 20.6
+      },
+      {
+        "seed": 3,
+        "errors": 31,
+        "total": 106,
+        "seconds": 19.0
+      },
+      {
+        "seed": 4,
+        "errors": 28,
+        "total": 106,
+        "seconds": 18.9
+      }
+    ],
+    "cnn": [
+      {
+        "seed": 0,
+        "errors": 4,
+        "total": 106,
+        "seconds": 7.6
+      },
+      {
+        "seed": 1,
+        "errors": 6,
+        "total": 106,
+        "seconds": 7.9
+      },
+      {
+        "seed": 2,
+        "errors": 2,
+        "total": 106,
+        "seconds": 9.2
+      },
+      {
+        "seed": 3,
+        "errors": 8,
+        "total": 106,
+        "seconds": 8.4
+      },
+      {
+        "seed": 4,
+        "errors": 5,
+        "total": 106,
+        "seconds": 8.9
+      }
+    ],
+    "kmer": [
+      {
+        "seed": 0,
+        "errors": 14,
+        "total": 106,
+        "seconds": 0.6
+      },
+      {
+        "seed": 1,
+        "errors": 15,
+        "total": 106,
+        "seconds": 0.0
+      },
+      {
+        "seed": 2,
+        "errors": 16,
+        "total": 106,
+        "seconds": 0.0
+      },
+      {
+        "seed": 3,
+        "errors": 14,
+        "total": 106,
+        "seconds": 0.0
+      },
+      {
+        "seed": 4,
+        "errors": 14,
+        "total": 106,
+        "seconds": 0.0
+      }
+    ]
+  },
+  "summary": {
+    "transformer": {
+      "mean": 9.6,
+      "sd": 2.073644135332772,
+      "n": 5.0
+    },
+    "noconv": {
+      "mean": 30.4,
+      "sd": 1.816590212458495,
+      "n": 5.0
+    },
+    "cnn": {
+      "mean": 5.0,
+      "sd": 2.23606797749979,
+      "n": 5.0
+    },
+    "kmer": {
+      "mean": 14.6,
+      "sd": 0.8944271909999159,
+      "n": 5.0
+    }
+  }
+}

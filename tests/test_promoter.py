@@ -94,3 +94,36 @@ def test_cross_validation_beats_naive_baselines() -> None:
         f"expected at most 9 errors (README reports 7/106), got {errors}; "
         "a higher count means the result no longer matches the documented one"
     )
+
+
+def test_noconv_ablation_has_no_conv_and_still_runs() -> None:
+    cfg = Config(use_conv=False)
+    model = PromoterTransformer(cfg)
+    assert model.conv is None
+    assert model(torch.randint(0, 4, (3, SEQ_LEN))).shape == (3, 2)
+
+
+def test_cnn_baseline_forward_shape() -> None:
+    from src.model import MotifCNN
+
+    assert MotifCNN(Config())(torch.randint(0, 4, (5, SEQ_LEN))).shape == (5, 2)
+
+
+def test_kmer_features_are_normalised_and_skip_unknowns() -> None:
+    from src.benchmark import kmer_features
+
+    x = torch.tensor([[0, 1, 2, 3, 4, 0, 1]])  # token 4 = unknown
+    f = kmer_features(x, 2, 5)
+    assert f.shape == (1, 16)
+    assert abs(float(f.sum()) - 1.0) < 1e-6
+    # windows touching the unknown base (3,4) and (4,0) are skipped: 3 of 6 remain
+    assert (f > 0).sum() == 3
+
+
+def test_saliency_shape_and_sign() -> None:
+    from src.saliency import attribution
+
+    torch.manual_seed(0)
+    out = attribution(PromoterTransformer(Config()), torch.randint(0, 4, (4, SEQ_LEN)))
+    assert out.shape == (4, SEQ_LEN)
+    assert (out >= 0).all()

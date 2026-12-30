@@ -31,6 +31,7 @@ class Config:
     lr: float = 1e-3
     weight_decay: float = 1e-2
     seed: int = 42
+    use_conv: bool = True  # False = ablation: embeddings go straight to the transformer
 
 
 class PromoterTransformer(nn.Module):
@@ -44,10 +45,14 @@ class PromoterTransformer(nn.Module):
         # padding="same" keeps the conv output length equal to seq_len, so the
         # sequence fed to the transformer is exactly seq_len + 1 (with CLS) and
         # pos_embed matches it one-to-one. Any kernel size stays correct.
-        self.conv = nn.Sequential(
-            nn.Conv1d(cfg.d_model, cfg.d_model, kernel_size=7, padding="same"),
-            nn.GELU(),
-            nn.Dropout(cfg.dropout),
+        self.conv: nn.Sequential | None = (
+            nn.Sequential(
+                nn.Conv1d(cfg.d_model, cfg.d_model, kernel_size=7, padding="same"),
+                nn.GELU(),
+                nn.Dropout(cfg.dropout),
+            )
+            if cfg.use_conv
+            else None
         )
         self.cls_token = nn.Parameter(torch.zeros(1, 1, cfg.d_model))
         self.pos_embed = nn.Parameter(torch.zeros(1, cfg.seq_len + 1, cfg.d_model))
@@ -69,7 +74,8 @@ class PromoterTransformer(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         b = x.size(0)
         h = self.token_embed(x)  # (b, L, d)
-        h = self.conv(h.transpose(1, 2)).transpose(1, 2)  # local motif features, length preserved
+        if self.conv is not None:
+            h = self.conv(h.transpose(1, 2)).transpose(1, 2)  # local motif features
         cls = self.cls_token.expand(b, -1, -1)
         h = torch.cat([cls, h], dim=1)
         if h.size(1) != self.pos_embed.size(1):
@@ -80,6 +86,32 @@ class PromoterTransformer(nn.Module):
         h = h + self.pos_embed
         h = self.encoder(h)
         logits: torch.Tensor = self.head(self.norm(h[:, 0, :]))
+        return logits
+
+
+class MotifCNN(nn.Module):
+    """Plain CNN baseline: embedding, conv layers, global max pool, linear head.
+
+    No attention. It answers "what does the transformer add on top of the
+    convolution?" with a model of comparable size.
+    """
+
+    def __init__(self, cfg: Config) -> None:
+        super().__init__()
+        d = cfg.d_model
+        self.token_embed = nn.Embedding(cfg.vocab_size, d)
+        self.convs = nn.Sequential(
+            nn.Conv1d(d, d, kernel_size=7, padding="same"),
+            nn.GELU(),
+            nn.Dropout(cfg.dropout),
+            nn.Conv1d(d, d, kernel_size=7, padding="same"),
+            nn.GELU(),
+        )
+        self.head = nn.Linear(d, 2)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        h = self.convs(self.token_embed(x).transpose(1, 2))
+        logits: torch.Tensor = self.head(h.max(dim=2).values)
         return logits
 
 

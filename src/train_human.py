@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import torch
@@ -54,6 +55,8 @@ def train_human(
     val_frac: float = 0.1,
     patience: int = 3,
     checkpoint_dir: Path | None = None,
+    model_factory: Callable[[Config], nn.Module] = PromoterTransformer,
+    verbose: bool = True,
 ) -> dict[str, float]:
     torch.manual_seed(cfg.seed)
     device = get_device()
@@ -76,7 +79,7 @@ def train_human(
     )
     test_loader = DataLoader(TensorDataset(x_test, y_test), batch_size=256, num_workers=0)
 
-    model = PromoterTransformer(cfg).to(device)
+    model = model_factory(cfg).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
     loss_fn = nn.CrossEntropyLoss()
 
@@ -91,7 +94,8 @@ def train_human(
             loss.backward()
             optimizer.step()
         val = _evaluate(model, val_loader, device)["acc"]
-        print(f"epoch {epoch:2d}/{cfg.epochs}  val_acc={val:.4f}")
+        if verbose:
+            print(f"epoch {epoch:2d}/{cfg.epochs}  val_acc={val:.4f}")
         if val > best_val:
             best_val, best_state, stale = val, {k: v.cpu().clone() for k, v in model.state_dict().items()}, 0
         else:
@@ -117,6 +121,7 @@ def train_human(
         # checkpoint or a metrics.json that describes a different model.
         ckpt_tmp = ckpt.with_suffix(ckpt.suffix + ".tmp")
         metrics_tmp = metrics.with_suffix(metrics.suffix + ".tmp")
+        assert isinstance(model, PromoterTransformer), "checkpoints support the transformer only"
         save_checkpoint(model, cfg, ckpt_tmp)
         metrics_tmp.write_text(json.dumps(test, indent=2))
         ckpt_tmp.replace(ckpt)
