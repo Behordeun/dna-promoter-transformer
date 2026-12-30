@@ -30,6 +30,7 @@ def _encode(seq: str) -> list[int]:
     return [BASE_TO_IDX.get(b, UNK_IDX) for b in seq.upper()]
 
 
+@functools.cache
 def _dataset_path() -> Path:
     """Return the dataset folder, downloading it only if it is not on disk.
 

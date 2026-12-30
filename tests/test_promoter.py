@@ -167,8 +167,10 @@ def test_human_loader_downloads_at_most_once(tmp_path, monkeypatch):
 
     monkeypatch.setattr(l2s, "download_dataset", fake_download)
     monkeypatch.setattr(l2s_mod, "CACHE_PATH", str(tmp_path))
+    data_human._dataset_path.cache_clear()
     data_human.load_human_promoters.cache_clear()
     (x1, _), _ = data_human.load_human_promoters()
     (x2, _), _ = data_human.load_human_promoters()
     assert calls["n"] == 0 and x1 is x2 and x1.shape[1] == data_human.SEQ_LEN
+    data_human._dataset_path.cache_clear()
     data_human.load_human_promoters.cache_clear()
