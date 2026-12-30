@@ -39,7 +39,7 @@ from src.data_human import VOCAB_SIZE as HUMAN_VOCAB
 from src.data_human import load_human_promoters
 from src.model import Config, MotifCNN, PromoterTransformer
 from src.train import _stratified_folds, _train_one
-from src.train_human import _metrics, train_human
+from src.train_human import _metrics, split_indices, train_human
 
 RESULTS = Path("results")
 
@@ -51,8 +51,9 @@ FACTORIES: dict[str, ModelFactory] = {
 }
 
 
-def kmer_features(x: torch.Tensor, k: int, vocab: int) -> np.ndarray:
-    """Normalised k-mer count matrix. Windows containing an unknown base are skipped."""
+def kmer_features(x: torch.Tensor, k: int) -> np.ndarray:
+    """Normalised ACGT k-mer counts. Token ids >= 4 (N / unknown) are never counted:
+    any window containing one is skipped, so the feature space is always 4**k."""
     arr = x.numpy()
     index = {kmer: i for i, kmer in enumerate(itertools.product(range(4), repeat=k))}
     feats = np.zeros((arr.shape[0], len(index)), dtype=np.float32)
@@ -78,7 +79,7 @@ def ecoli_errors(model_name: str, seed: int, k: int = 10) -> int:
     rng = torch.Generator().manual_seed(seed)
     x, y = load_promoters()
     folds = _stratified_folds(y, k, rng)
-    feats = kmer_features(x, 3, 4) if model_name == "kmer" else None
+    feats = kmer_features(x, 3) if model_name == "kmer" else None
     errors = 0
     for i, test_idx in enumerate(folds):
         train_idx = torch.cat([f for j, f in enumerate(folds) if j != i])
@@ -98,8 +99,10 @@ def ecoli_errors(model_name: str, seed: int, k: int = 10) -> int:
 def human_metrics(model_name: str, seed: int, epochs: int, k: int = 5) -> dict[str, float]:
     if model_name == "kmer":
         (x_tr, y_tr), (x_te, y_te) = load_human_promoters()
-        clf = _logreg().fit(kmer_features(x_tr, k, HUMAN_VOCAB), y_tr.numpy())
-        preds = torch.tensor(clf.predict(kmer_features(x_te, k, HUMAN_VOCAB)))
+        # Same 90% training slice as the neural models, so the comparison is like for like.
+        tr_idx, _ = split_indices(len(x_tr), seed)
+        clf = _logreg().fit(kmer_features(x_tr[tr_idx], k), y_tr[tr_idx].numpy())
+        preds = torch.tensor(clf.predict(kmer_features(x_te, k)))
         return _metrics(preds, y_te)
     cfg = Config(
         seq_len=HUMAN_LEN, vocab_size=HUMAN_VOCAB, d_model=64, n_heads=4, n_layers=2,
@@ -118,17 +121,34 @@ def summarise(values: list[float]) -> dict[str, float]:
 
 
 def _save(name: str, payload: dict[str, Any]) -> None:
+    """Merge this run's models into any saved results, then replace the file atomically."""
     RESULTS.mkdir(exist_ok=True)
-    (RESULTS / f"{name}.json").write_text(json.dumps(payload, indent=2))
+    path = RESULTS / f"{name}.json"
+    merged: dict[str, Any] = {"seeds": payload["seeds"], "runs": {}, "summary": {}}
+    if path.exists():
+        old = json.loads(path.read_text())
+        merged["runs"].update(old.get("runs", {}))
+        merged["summary"].update(old.get("summary", {}))
+    merged["runs"].update(payload["runs"])
+    merged["summary"].update(payload["summary"])
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(merged, indent=2))
+    tmp.replace(path)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", choices=["ecoli", "human"])
     parser.add_argument("--seeds", type=int, default=5)
-    parser.add_argument("--models", nargs="+", default=["transformer", "noconv", "cnn", "kmer"])
+    parser.add_argument(
+        "--models", nargs="+", choices=[*FACTORIES, "kmer"],
+        default=["transformer", "noconv", "cnn", "kmer"],
+    )
     parser.add_argument("--epochs", type=int, default=15, help="human set only")
     args = parser.parse_args()
+    if args.seeds < 1:
+        parser.error("--seeds must be at least 1")
+    args.models = list(dict.fromkeys(args.models))  # drop duplicates, keep order
 
     out: dict[str, Any] = {"seeds": list(range(args.seeds)), "runs": {}, "summary": {}}
     runs: dict[str, list[dict[str, float]]] = {m: [] for m in args.models}

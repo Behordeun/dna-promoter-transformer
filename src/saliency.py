@@ -65,11 +65,13 @@ def main() -> None:
     parser.add_argument("--seeds", type=int, default=5)
     parser.add_argument("--out", type=Path, default=Path("results"))
     args = parser.parse_args()
+    if args.seeds < 1:
+        parser.error("--seeds must be at least 1")
 
     profiles, shares = [], []
     for seed in range(args.seeds):
         a = run(seed)
-        a = a / a.sum(axis=1, keepdims=True)
+        a = a / np.maximum(a.sum(axis=1, keepdims=True), 1e-12)
         profile = a.mean(axis=0)
         profiles.append(profile)
         share = float(sum(profile[i] for i in (*BOX_35, *BOX_10)))
@@ -77,7 +79,8 @@ def main() -> None:
         print(f"seed {seed}: attribution share in -35/-10 windows = {share:.3f}", flush=True)
     mean_profile = np.mean(profiles, axis=0)
     args.out.mkdir(exist_ok=True)
-    (args.out / "saliency.json").write_text(json.dumps({
+    json_tmp = args.out / "saliency.json.tmp"
+    json_tmp.write_text(json.dumps({
         "box_window_share_per_seed": shares,
         "uniform_expectation": 12 / SEQ_LEN,
         "mean_profile": mean_profile.tolist(),
@@ -99,7 +102,11 @@ def main() -> None:
     ax.set_title(f"Held-out E. coli promoters, {args.seeds} seeds")
     ax.legend()
     fig.tight_layout()
-    fig.savefig(args.out / "saliency.png", dpi=160)
+    png_tmp = args.out / "saliency.tmp.png"
+    fig.savefig(png_tmp, dpi=160)
+    # Publish both artifacts only once both were written, so they always describe the same run.
+    png_tmp.replace(args.out / "saliency.png")
+    json_tmp.replace(args.out / "saliency.json")
 
 
 if __name__ == "__main__":

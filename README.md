@@ -29,7 +29,7 @@ These are the numbers in `checkpoints/metrics.json` from the run that produced t
 
 ## Baselines, ablations and seeds
 
-`python -m src.benchmark` runs every method under the same protocol as above (same 10-fold CV on E. coli; same official split on the human set). Mean ± SD over seeds; the plain CNN is a 2-layer convolution with global max pooling and no attention, and the k-mer model is logistic regression on normalised k-mer counts (k=3 for E. coli, k=5 for human).
+`python -m src.benchmark ecoli` (or `human`) runs every method under the same protocol as above (same 10-fold CV on E. coli; on the human set the official test split, with every method training on the same 90% slice and the remaining 10% used for early stopping). Mean ± SD over seeds; the plain CNN is a 2-layer convolution with global max pooling and no attention, and the k-mer model is logistic regression on normalised k-mer counts (k=3 for E. coli, k=5 for human).
 
 E. coli, errors out of 106 in 10-fold CV, 5 seeds (seed changes the fold split and the initialisation):
 
@@ -46,12 +46,12 @@ Human non-TATA promoters, official test split:
 | --- | --- | --- | --- |
 | plain CNN | 0.906 ± 0.003 | 5 | CPU |
 | conv + transformer | 0.885 | 1 | Apple MPS |
-| k-mer logistic regression | 0.822 | deterministic | CPU |
+| k-mer logistic regression | 0.820 ± 0.007 | 5 | CPU |
 
 What this shows, plainly:
 
 - The conv stem is what makes the small E. coli set learnable: removing it costs about 20 extra errors.
-- The attention layers do not help on these tasks. A plain CNN is at least as good on E. coli and about two points more accurate on the human set. The transformer is kept here because it is the model under study, not because it wins.
+- On E. coli there is no sign that the attention layers help: over matched seeds the plain CNN makes fewer errors (5.0 vs 9.6). On the human set the CNN's five-seed mean (0.906) is above the transformer's single run (0.885), but that is one transformer run, so it shows only that this run scored lower; repeat the transformer over seeds before drawing a conclusion there. The transformer is kept because it is the model under study, not because it wins.
 - The 7/106 headline is the best of the five seeds; the honest summary is 9.6 ± 2.1. Hyperparameters were set by hand on this CV, so even this number is mildly optimistic.
 - The human transformer and no-stem rows were not repeated over seeds on CPU (about 4 minutes per epoch on the CPU available here). Run `python -m src.benchmark human --seeds 3 --models transformer noconv` on a GPU to fill them in.
 
@@ -72,7 +72,8 @@ make data      # download the E. coli set
 make ecoli     # 10-fold cross-validation on E. coli
 make human     # train on the human set (uses the GPU if present)
 make test      # test suite
-make bench     # baselines, ablations, multi-seed (needs the bench extra)
+make bench     # E. coli baselines, ablations, multi-seed, plus the saliency check
+make bench-human  # the same for the human set (slow on CPU)
 make lint      # ruff + mypy
 ```
 
