@@ -145,3 +145,30 @@ def test_split_indices_are_disjoint_complete_and_seeded() -> None:
     assert set(tr.tolist()).isdisjoint(va.tolist())
     assert sorted([*tr.tolist(), *va.tolist()]) == list(range(100))
     assert split_indices(100, seed=3)[0].tolist() == tr.tolist()
+
+
+def test_human_loader_downloads_at_most_once(tmp_path, monkeypatch):
+    """Repeated loads must not hit the network again (library force-redownloads)."""
+    from src import data_human
+
+    calls = {"n": 0}
+    for split in ("train", "test"):
+        for cls in ("negative", "positive"):
+            d = tmp_path / data_human.DATASET / split / cls
+            d.mkdir(parents=True)
+            (d / "0.txt").write_text("A" * data_human.SEQ_LEN)
+
+    def fake_download(*a, **k):
+        calls["n"] += 1
+        return tmp_path / data_human.DATASET
+
+    import genomic_benchmarks.loc2seq as l2s
+    import genomic_benchmarks.loc2seq.loc2seq as l2s_mod
+
+    monkeypatch.setattr(l2s, "download_dataset", fake_download)
+    monkeypatch.setattr(l2s_mod, "CACHE_PATH", str(tmp_path))
+    data_human.load_human_promoters.cache_clear()
+    (x1, _), _ = data_human.load_human_promoters()
+    (x2, _), _ = data_human.load_human_promoters()
+    assert calls["n"] == 0 and x1 is x2 and x1.shape[1] == data_human.SEQ_LEN
+    data_human.load_human_promoters.cache_clear()
