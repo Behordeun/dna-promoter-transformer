@@ -14,7 +14,7 @@ E. coli promoters (UCI, 106 sequences), 10-fold stratified cross-validation, eve
 | nearest neighbour (k=3) | 13 |
 | ID3 | 19 |
 
-The 7/106 figure is deterministic at the default seed (`make ecoli` reproduces it).
+The 7/106 figure is deterministic at the default seed (`make ecoli` reproduces it), but it is a favourable seed: see the multi-seed table below.
 
 Human non-TATA promoters (genomic-benchmarks, 36,131 sequences), trained on the Apple MPS GPU, evaluated on the authors' held-out test split of 9,034 sequences:
 
@@ -25,7 +25,39 @@ Human non-TATA promoters (genomic-benchmarks, 36,131 sequences), trained on the 
 | Recall | 0.855 |
 | F1 | 0.890 |
 
-These are the numbers in `checkpoints/metrics.json` from the run that produced the checkpoint. They are from a single training run with early stopping on a validation slice, so they move a little by seed. They sit in the range of the CNN baseline the benchmark authors report for this dataset.
+These are the numbers in `checkpoints/metrics.json` from the run that produced the checkpoint: a single training run with early stopping on a validation slice.
+
+## Baselines, ablations and seeds
+
+`python -m src.benchmark ecoli` (or `human`) runs every method under the same protocol as above (same 10-fold CV on E. coli; on the human set the official test split, with every method training on the same 90% slice and the remaining 10% used for early stopping). Mean ± SD over seeds; the plain CNN is a 2-layer convolution with global max pooling and no attention, and the k-mer model is logistic regression on normalised k-mer counts (k=3 for E. coli, k=5 for human).
+
+E. coli, errors out of 106 in 10-fold CV, 5 seeds (seed changes the fold split and the initialisation):
+
+| Method | Errors / 106 |
+| --- | --- |
+| plain CNN (no attention) | 5.0 ± 2.2 |
+| conv + transformer (this model) | 9.6 ± 2.1 (7 at the default seed 42) |
+| k-mer logistic regression | 14.6 ± 0.9 |
+| transformer **without** the conv stem | 30.4 ± 1.8 |
+
+Human non-TATA promoters, official test split:
+
+| Method | Accuracy | Seeds | Where it ran |
+| --- | --- | --- | --- |
+| plain CNN | 0.906 ± 0.003 | 5 | CPU |
+| conv + transformer | 0.885 | 1 | Apple MPS |
+| k-mer logistic regression | 0.820 ± 0.007 | 5 | CPU |
+
+What this shows, plainly:
+
+- The conv stem is what makes the small E. coli set learnable: removing it costs about 20 extra errors.
+- On E. coli there is no sign that the attention layers help: over matched seeds the plain CNN makes fewer errors (5.0 vs 9.6). On the human set the CNN's five-seed mean (0.906) is above the transformer's single run (0.885), but that is one transformer run, so it shows only that this run scored lower; repeat the transformer over seeds before drawing a conclusion there. The transformer is kept because it is the model under study, not because it wins.
+- The 7/106 headline is the best of the five seeds; the honest summary is 9.6 ± 2.1. Hyperparameters were set by hand on this CV, so even this number is mildly optimistic.
+- The human transformer and no-stem rows were not repeated over seeds on CPU (about 4 minutes per epoch on the CPU available here). Run `python -m src.benchmark human --seeds 3 --models transformer noconv` on a GPU to fill them in.
+
+### Where does it look?
+
+`python -m src.saliency` attributes held-out E. coli promoters by gradient x input and compares the share of attribution that falls in the approximate -35 and -10 windows with what a flat profile would give (12/57 = 21%). Result over 5 seeds: 20.6-21.7%, i.e. the same as flat. By this measure the model does **not** concentrate on the classical boxes, so no claim of motif recovery is made. `results/saliency.png` shows the profile.
 
 ## Datasets
 
@@ -40,6 +72,8 @@ make data      # download the E. coli set
 make ecoli     # 10-fold cross-validation on E. coli
 make human     # train on the human set (uses the GPU if present)
 make test      # test suite
+make bench     # E. coli baselines, ablations, multi-seed, plus the saliency check
+make bench-human  # the same for the human set (slow on CPU)
 make lint      # ruff + mypy
 ```
 

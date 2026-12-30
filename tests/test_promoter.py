@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 import torch
 
@@ -94,3 +95,53 @@ def test_cross_validation_beats_naive_baselines() -> None:
         f"expected at most 9 errors (README reports 7/106), got {errors}; "
         "a higher count means the result no longer matches the documented one"
     )
+
+
+def test_noconv_ablation_has_no_conv_and_still_runs() -> None:
+    cfg = Config(use_conv=False)
+    model = PromoterTransformer(cfg)
+    assert model.conv is None
+    assert model(torch.randint(0, 4, (3, SEQ_LEN))).shape == (3, 2)
+
+
+def test_cnn_baseline_forward_shape() -> None:
+    from src.model import MotifCNN
+
+    assert MotifCNN(Config())(torch.randint(0, 4, (5, SEQ_LEN))).shape == (5, 2)
+
+
+def test_kmer_features_count_exact_kmers_and_skip_unknowns() -> None:
+    from src.benchmark import kmer_features
+
+    x = torch.tensor([[0, 1, 2, 3, 4, 0, 1]])  # token 4 = unknown
+    f = kmer_features(x, 2)[0]
+    # Windows (3,4) and (4,0) touch the unknown base and are skipped, leaving
+    # AC twice, CG once and GT once out of four counted windows.
+    expected = np.zeros(16, dtype=np.float32)
+    expected[0 * 4 + 1] = 0.5
+    expected[1 * 4 + 2] = 0.25
+    expected[2 * 4 + 3] = 0.25
+    assert np.allclose(f, expected)
+
+
+def test_saliency_is_nonnegative_and_responds_to_the_input() -> None:
+    from src.saliency import attribution
+
+    torch.manual_seed(0)
+    model = PromoterTransformer(Config())
+    a = attribution(model, torch.randint(0, 4, (4, SEQ_LEN)))
+    assert a.shape == (4, SEQ_LEN)
+    assert (a >= 0).all()
+    assert float(a.sum()) > 0.0  # a no-op attribution would be all zeros
+    b = attribution(model, torch.randint(0, 4, (4, SEQ_LEN)))
+    assert not np.allclose(a, b)
+
+
+def test_split_indices_are_disjoint_complete_and_seeded() -> None:
+    from src.train_human import split_indices
+
+    tr, va = split_indices(100, seed=3)
+    assert len(va) == 10 and len(tr) == 90
+    assert set(tr.tolist()).isdisjoint(va.tolist())
+    assert sorted([*tr.tolist(), *va.tolist()]) == list(range(100))
+    assert split_indices(100, seed=3)[0].tolist() == tr.tolist()

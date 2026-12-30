@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import torch
@@ -49,21 +50,32 @@ def _evaluate(
     return _metrics(torch.cat(preds), torch.cat(ys))
 
 
+def split_indices(n: int, seed: int, val_frac: float = 0.1) -> tuple[torch.Tensor, torch.Tensor]:
+    """Return (train_idx, val_idx): the validation slice used for early stopping.
+
+    Shared with the k-mer baseline so every method trains on the same examples.
+    """
+    n_val = int(n * val_frac)
+    perm = torch.randperm(n, generator=torch.Generator().manual_seed(seed))
+    return perm[n_val:], perm[:n_val]
+
+
 def train_human(
     cfg: Config,
     val_frac: float = 0.1,
     patience: int = 3,
     checkpoint_dir: Path | None = None,
+    model_factory: Callable[[Config], nn.Module] = PromoterTransformer,
+    verbose: bool = True,
 ) -> dict[str, float]:
     torch.manual_seed(cfg.seed)
     device = get_device()
-    print(f"device: {device}")
+    if verbose:
+        print(f"device: {device}")
 
     (x_train, y_train), (x_test, y_test) = load_human_promoters()
 
-    n_val = int(len(x_train) * val_frac)
-    perm = torch.randperm(len(x_train), generator=torch.Generator().manual_seed(cfg.seed))
-    val_idx, tr_idx = perm[:n_val], perm[n_val:]
+    tr_idx, val_idx = split_indices(len(x_train), cfg.seed, val_frac)
 
     train_loader = DataLoader(
         TensorDataset(x_train[tr_idx], y_train[tr_idx]),
@@ -76,7 +88,7 @@ def train_human(
     )
     test_loader = DataLoader(TensorDataset(x_test, y_test), batch_size=256, num_workers=0)
 
-    model = PromoterTransformer(cfg).to(device)
+    model = model_factory(cfg).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
     loss_fn = nn.CrossEntropyLoss()
 
@@ -91,22 +103,25 @@ def train_human(
             loss.backward()
             optimizer.step()
         val = _evaluate(model, val_loader, device)["acc"]
-        print(f"epoch {epoch:2d}/{cfg.epochs}  val_acc={val:.4f}")
+        if verbose:
+            print(f"epoch {epoch:2d}/{cfg.epochs}  val_acc={val:.4f}")
         if val > best_val:
             best_val, best_state, stale = val, {k: v.cpu().clone() for k, v in model.state_dict().items()}, 0
         else:
             stale += 1
             if stale >= patience:
-                print(f"early stop at epoch {epoch} (best val_acc={best_val:.4f})")
+                if verbose:
+                    print(f"early stop at epoch {epoch} (best val_acc={best_val:.4f})")
                 break
 
     if best_state is not None:
         model.load_state_dict(best_state)
     test = _evaluate(model, test_loader, device)
-    print(
-        f"\nHeld-out test: acc={test['acc']:.4f}  precision={test['precision']:.4f}  "
-        f"recall={test['recall']:.4f}  f1={test['f1']:.4f}"
-    )
+    if verbose:
+        print(
+            f"\nHeld-out test: acc={test['acc']:.4f}  precision={test['precision']:.4f}  "
+            f"recall={test['recall']:.4f}  f1={test['f1']:.4f}"
+        )
 
     if checkpoint_dir is not None:
         ckpt = checkpoint_dir / "human.pt"
@@ -117,11 +132,16 @@ def train_human(
         # checkpoint or a metrics.json that describes a different model.
         ckpt_tmp = ckpt.with_suffix(ckpt.suffix + ".tmp")
         metrics_tmp = metrics.with_suffix(metrics.suffix + ".tmp")
+        if not isinstance(model, PromoterTransformer):
+            raise TypeError("checkpoints support the transformer only")
+        if (model.conv is not None) != cfg.use_conv:
+            raise ValueError("cfg.use_conv does not match the trained model's architecture")
         save_checkpoint(model, cfg, ckpt_tmp)
         metrics_tmp.write_text(json.dumps(test, indent=2))
         ckpt_tmp.replace(ckpt)
         metrics_tmp.replace(metrics)
-        print(f"saved checkpoint to {ckpt} and metrics to {metrics}")
+        if verbose:
+            print(f"saved checkpoint to {ckpt} and metrics to {metrics}")
 
     return test
 
