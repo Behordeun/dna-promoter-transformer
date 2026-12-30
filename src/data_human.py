@@ -24,10 +24,20 @@ UNK_IDX = len(BASES)
 VOCAB_SIZE = len(BASES) + 1
 SEQ_LEN = 251
 DATASET = "human_nontata_promoters"
+# Official file counts per split; used to detect an interrupted download.
+EXPECTED_FILES = {"train": 27097, "test": 9034}
 
 
 def _encode(seq: str) -> list[int]:
     return [BASE_TO_IDX.get(b, UNK_IDX) for b in seq.upper()]
+
+
+def _is_complete(path: Path) -> bool:
+    """True if every split folder holds the expected number of sequence files."""
+    return all(
+        sum(1 for _ in (path / split).glob("*/*.txt")) == n
+        for split, n in EXPECTED_FILES.items()
+    )
 
 
 @functools.cache
@@ -42,7 +52,7 @@ def _dataset_path() -> Path:
     from genomic_benchmarks.loc2seq.loc2seq import CACHE_PATH
 
     local = Path(CACHE_PATH) / DATASET
-    if (local / "train").is_dir() and (local / "test").is_dir():
+    if _is_complete(local):
         return local
     return Path(download_dataset(DATASET, version=0))
 
